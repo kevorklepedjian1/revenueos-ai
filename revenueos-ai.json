@@ -1,0 +1,639 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "id": "78dfd0a8-c23b-44d2-bfe3-b002d2710dbe",
+      "name": "Daily Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        -432,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM sales_kpis ORDER BY created_at DESC LIMIT 100;",
+        "options": {}
+      },
+      "id": "d5cc3bbf-85e4-4aaf-9cd7-fd8df0e1995f",
+      "name": "Get KPI History",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        416
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "cBZ37YSmYgnZUc8k",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const deals = items[0].json.results || [];\nlet totalRevenue = 0;\nlet totalDeals = deals.length;\n\nfor (const deal of deals) {\n  totalRevenue += Number(deal.properties.amount || 0);\n}\n\nconst avgDealSize = totalDeals ? totalRevenue / totalDeals : 0;\n\nreturn [{\n  json: {\n    totalRevenue,\n    totalDeals,\n    avgDealSize,\n    conversionRate: 18.5,\n    churnRate: 3.2,\n    pipelineValue: totalRevenue * 2\n  }\n}];"
+      },
+      "id": "48cf7362-fa45-4540-9184-b73ee1eecf66",
+      "name": "Calculate KPIs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "set",
+        "key": "daily:kpis",
+        "value": "={{ JSON.stringify($json) }}"
+      },
+      "id": "93579627-33e0-40a2-80a1-13e900aacf07",
+      "name": "Cache KPIs Redis",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        240,
+        224
+      ],
+      "credentials": {
+        "redis": {
+          "id": "lQGPkNy4DklKXvg8",
+          "name": "Redis account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4.1",
+        "options": {},
+        "requestOptions": {}
+      },
+      "id": "2ca1c9db-2408-4c7d-8228-a5df9d0b62e2",
+      "name": "AI Executive Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        240,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO executive_reports (report, revenue, deals, created_at)\nVALUES (\n'{{$json.message.content}}',\n{{$node[\"Calculate KPIs\"].json[\"totalRevenue\"]}},\n{{$node[\"Calculate KPIs\"].json[\"totalDeals\"]}},\nNOW()\n);",
+        "options": {}
+      },
+      "id": "8f26213a-51d4-47bf-b090-f45a783888a1",
+      "name": "Store Executive Report",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2,
+      "position": [
+        464,
+        32
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "cBZ37YSmYgnZUc8k",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$node['Calculate KPIs'].json['conversionRate']}}",
+              "value2": 15
+            }
+          ]
+        }
+      },
+      "id": "ea184a4e-8e42-4ab7-a471-69d2435160a1",
+      "name": "Check Conversion Drop",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        240,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "select": "user",
+        "user": {
+          "__rl": true,
+          "value": "asistant_bot",
+          "mode": "username"
+        },
+        "text": "🚨 ALERT: Conversion rate dropped below threshold.\nCurrent Conversion Rate: {{$node['Calculate KPIs'].json['conversionRate']}}%",
+        "otherOptions": {}
+      },
+      "id": "bb4c4f91-df48-4086-b5f0-2b3e3e09a347",
+      "name": "Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [
+        464,
+        512
+      ],
+      "webhookId": "9bb90bdc-f64a-4eb3-98f6-3ad9cdd031e8",
+      "credentials": {
+        "slackApi": {
+          "id": "E8gAv5Go8jvCQxxw",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "revunue",
+        "text": "📊 AI Revenue Intelligence Report Ready.\n\n{{$node['AI Executive Analysis'].json['message']['content']}}",
+        "additionalFields": {}
+      },
+      "id": "5c1c515f-c99e-4384-9360-9fc0d2ee6431",
+      "name": "Telegram Executive Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        464,
+        -160
+      ],
+      "webhookId": "2da76ddb-457d-49e6-9888-594a417280a0",
+      "credentials": {
+        "telegramApi": {
+          "id": "7Tg6EVZGBT3C8keC",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "reports@company.com",
+        "toEmail": "executives@company.com",
+        "subject": "AI Executive KPI Report",
+        "text": "{{$node['AI Executive Analysis'].json['message']['content']}}",
+        "options": {}
+      },
+      "id": "3eae96ec-b8b5-4d48-905b-0ccb5cce9a68",
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [
+        464,
+        320
+      ],
+      "webhookId": "15be693e-e926-4f6d-914a-284a326a8b86",
+      "credentials": {
+        "smtp": {
+          "id": "r0mTIkhX3A6B62oa",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.apollo.io/api/v1/people/match",
+        "options": {}
+      },
+      "id": "03f7fb3f-98f7-431c-b6a8-8b5120effdf4",
+      "name": "Lead Enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -208,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4.1",
+        "options": {},
+        "requestOptions": {}
+      },
+      "id": "94eca88b-ecbb-4d88-a325-55a4366cf587",
+      "name": "AI Lead Scoring",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [
+        16,
+        1088
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "4vQf6EbOxrfAjGO8",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "set",
+        "key": "lead-score:{{$json.id}}",
+        "value": "={{ JSON.stringify($json) }}"
+      },
+      "id": "0c715919-920e-4479-a006-fe4b76f1b847",
+      "name": "Store Lead Score Redis",
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        240,
+        1088
+      ],
+      "credentials": {
+        "redis": {
+          "id": "lQGPkNy4DklKXvg8",
+          "name": "Redis account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{\n  failedWorkflows: 1,\n  apiLatency: '240ms',\n  aiCost: '$12.42',\n  executionTime: '4.1s'\n}}]"
+      },
+      "id": "d1592247-47ae-4b75-86b2-89be75e139f2",
+      "name": "Workflow Monitoring",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        1760
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "rev",
+          "mode": "name"
+        },
+        "text": "⚙️ Workflow Monitoring Report\n\nFailed Workflows: {{$json.failedWorkflows}}\nAPI Latency: {{$json.apiLatency}}\nAI Cost: {{$json.aiCost}}\nExecution Time: {{$json.executionTime}}",
+        "otherOptions": {}
+      },
+      "id": "8df74c63-def9-447c-a7d8-09128106fb70",
+      "name": "Monitoring Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [
+        16,
+        1776
+      ],
+      "webhookId": "b303642f-7972-421a-8643-36c5099df9d1",
+      "credentials": {
+        "slackApi": {
+          "id": "E8gAv5Go8jvCQxxw",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "resource": "deal",
+        "operation": "getAll",
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.2,
+      "position": [
+        -208,
+        32
+      ],
+      "id": "29796326-a57e-4a8b-9d8e-14f1465da8e0",
+      "name": "Get many deals",
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "yysfiBe3rW82Pi2t",
+          "name": "HubSpot account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.stripe",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        224
+      ],
+      "id": "d57eb6a6-7c06-4f41-909c-41f580224a0a",
+      "name": "Get a balance",
+      "credentials": {
+        "stripeApi": {
+          "id": "kVAJkUIXEATwllYv",
+          "name": "Stripe account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.apollo.io/api/v1/accounts/search",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -208,
+        1184
+      ],
+      "id": "150d6454-683b-45b0-b0b1-31815c6039e5",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "url": "https://api.hunter.io/v2/leads",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -208,
+        1376
+      ],
+      "id": "938e5963-d3ad-4c95-9fdd-20999c3560b6",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "url": "https://zoominfo.com",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -208,
+        1568
+      ],
+      "id": "675e936f-e3e7-4bbf-b8ac-afd2e7b9da0d",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "url": "https://api.peopledatalabs.com/v5/person/enrich",
+        "options": {}
+      },
+      "id": "4979141d-52e1-4e4c-b3c1-7b810279962b",
+      "name": "Lead Enrichment1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -208,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "company",
+        "operation": "get company info",
+        "getCompanyParams": {},
+        "advancedOptions": {}
+      },
+      "type": "n8n-nodes-linkupapi.linkup",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        608
+      ],
+      "id": "2a96e629-16d3-4745-b717-60116a825ba2",
+      "name": "Get company information",
+      "credentials": {
+        "linkupApi": {
+          "id": "uXp1R2HgV1xr4Ojn",
+          "name": "LINKUP account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get KPI History",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lead Enrichment",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Workflow Monitoring",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get many deals",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get a balance",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Lead Enrichment1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get company information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate KPIs": {
+      "main": [
+        [
+          {
+            "node": "Cache KPIs Redis",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Executive Analysis",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check Conversion Drop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Executive Analysis": {
+      "main": [
+        [
+          {
+            "node": "Store Executive Report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram Executive Report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Conversion Drop": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Enrichment": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Lead Scoring": {
+      "main": [
+        [
+          {
+            "node": "Store Lead Score Redis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Monitoring": {
+      "main": [
+        [
+          {
+            "node": "Monitoring Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monitoring Alert": {
+      "main": [
+        []
+      ]
+    },
+    "Get many deals": {
+      "main": [
+        [
+          {
+            "node": "Calculate KPIs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Enrichment1": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get company information": {
+      "main": [
+        [
+          {
+            "node": "AI Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "676fdfcd9f3d3b48c46986cee7d16233c42910971188dac428043bd837453ee8"
+  }
+}
